@@ -188,6 +188,8 @@ input[type=range]{width:150px;accent-color:var(--accent)}
 .article{max-width:760px;margin:0 auto}
 .article img.cover{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:16px}
 .article p{color:var(--muted);font-size:20px;line-height:1.65}
+.article a.postLink{color:#22d3ee;font-weight:700;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere;word-break:break-word}
+body.light .article a.postLink{color:#0e7490}
 /* comentarios (Supabase) */
 .comments{margin-top:38px}
 .comments h2{font-family:Orbitron;font-size:22px;margin:0 0 6px;color:var(--violet)}
@@ -656,6 +658,37 @@ var PAGES={
 };
 var app=document.getElementById("app");
 function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;")}
+/* Enlaces clicables en el cuerpo de las publicaciones: se linkifica sobre el
+   texto YA escapado y solo URLs http/https válidas, así el texto de una
+   publicación nunca puede inyectar HTML. La puntuación final de la frase
+   (punto, coma, paréntesis de cierre…) queda fuera del enlace. */
+function linkifyEscaped(escaped){
+ return String(escaped).replace(/https?:\/\/(?:(?!\&(lt|gt|quot);)[^\s<>"'])+/gi,function(match){
+  var url=match,trail="";
+  while(url.length>0){
+   if(/&quot;$/i.test(url)){trail="&quot;"+trail;url=url.slice(0,-6);continue}
+   if(/&amp;$/i.test(url)){trail="&amp;"+trail;url=url.slice(0,-5);continue}
+   var last=url.charAt(url.length-1);
+   if(".,;:!?…»".indexOf(last)>=0){trail=last+trail;url=url.slice(0,-1);continue}
+   var pairs={")":"(","]":"[","}":"{"};
+   if(pairs[last]){
+    var open=url.split(pairs[last]).length-1;
+    var close=url.split(last).length-1;
+    if(close>open){trail=last+trail;url=url.slice(0,-1);continue}
+   }
+   break;
+  }
+  var parsed=null;
+  try{parsed=new URL(url.replace(/&amp;/gi,"&"))}catch(e){parsed=null}
+  if(!parsed||(parsed.protocol!=="http:"&&parsed.protocol!=="https:")||!parsed.hostname)return match;
+  return '<a class="postLink" href="'+url+'" target="_blank" rel="noopener noreferrer">'+url+'</a>'+trail;
+ });
+}
+function richParagraphs(text){
+ return String(text==null?"":text).split(/\n\s*\n/).filter(function(x){return x.trim()}).map(function(par){
+  return '<p>'+linkifyEscaped(esc(par.trim())).replace(/\n/g,"<br/>")+'</p>';
+ }).join("");
+}
 /* ===== Cuentas reales con Supabase (clave publicable, segura en el navegador) ===== */
 var SUPABASE_URL="https://zkbjhomiexdhthmurhsk.supabase.co";
 var SUPABASE_KEY="sb_publishable_C7J1uSjOH4hU4oo01Ol2vg_XX7j40Qr";
@@ -1484,9 +1517,7 @@ function articleHTML(id){
  var n=effectiveNews(orig);
  if(n.hidden)return pageHTML("noticias");
  var badges=n.badges.map(function(b){return '<span class="badge '+b[1]+'">'+b[0]+'</span>'}).join("");
- var body=n.bodyText.split(/\n\s*\n/).filter(function(x){return x.trim()}).map(function(par){
-  return '<p>'+esc(par.trim()).replace(/\n/g,"<br/>")+'</p>';
- }).join("");
+ var body=richParagraphs(n.bodyText);
  var cta=n.cta
   ?(currentUser?'<a class="btn" href="#/perfil">Ir a mi perfil</a>':(sb&&!authReady?'<span class="btn">⏳ Cargando tu sesión…</span>':'<a class="btn" href="#/registro">Únete gratis</a>'))+'<a class="btn" href="#/anime">Ver animes</a><a class="btn" href="#/gaming">Ver videojuegos</a>'
   :'<a class="btn" href="#/comunidad">Ir a la comunidad</a>';
@@ -1624,9 +1655,7 @@ function contentDetailHTML(id){
   return '<div class="wrap page"><div class="empty">Esta publicación ya no existe o se ha borrado.<br/><a class="btn grad" href="#/noticias" style="margin-top:18px">Ver noticias</a></div></div>';
  }
  var raw=(p.body&&p.body.trim())?p.body:(p.description||"");
- var body=raw.split(/\n\s*\n/).filter(function(x){return x.trim()}).map(function(par){
-  return '<p>'+esc(par.trim()).replace(/\n/g,"<br/>")+'</p>';
- }).join("");
+ var body=richParagraphs(raw);
  var fav=(p.type==="noticia"||p.type==="anime"||p.type==="videojuego")
   ?'<button class="btn grad" id="likeBtn" type="button">💖 Me gusta</button>':"";
  return '<div class="wrap page"><div class="article">'
@@ -1638,7 +1667,7 @@ function contentDetailHTML(id){
   +'<div class="badges">'+contentBadges(p)+'</div>'
   +'<div class="meta">📅 '+fmtDate(p.created_at)+' &nbsp;·&nbsp; 👑 Publicado por el admin'
   +(editedLabel(p.created_at,p.updated_at)?'<br/>'+editedLabel(p.created_at,p.updated_at):"")+'</div>'
-  +(p.description&&p.body?'<p><b>'+esc(p.description)+'</b></p>':"")+body
+  +(p.description&&p.body?'<p><b>'+linkifyEscaped(esc(p.description))+'</b></p>':"")+body
   +'<div class="heroBtns">'+fav+'<a class="btn" href="#/'+sectionRoute(p)+'">Ver más en '+esc(contentLabel(CONTENT_SECTIONS,p.section))+'</a>'
   +(isAdmin()?'<button class="btn gold" type="button" data-admin-edit-post="'+esc(p.id)+'">✏️ Editar</button>'
     +'<button class="btn danger" type="button" data-admin-delete-post="'+esc(p.id)+'">🗑️ Borrar</button>':"")
